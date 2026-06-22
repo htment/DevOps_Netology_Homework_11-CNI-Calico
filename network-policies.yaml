@@ -1,0 +1,90 @@
+# 1. Default deny ingress - блокируем весь входящий трафик по умолчанию
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: app
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+---
+# 2. Allow egress на DNS и внутренние сети
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-and-internal
+  namespace: app
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  # DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
+  # Поды в namespace app (прямой pod-to-pod)
+  - to:
+    - podSelector: {}
+  # Pod network CIDR
+  - to:
+    - ipBlock:
+        cidr: 172.16.0.0/16
+  # Service CIDR (доступ через ClusterIP)
+  - to:
+    - ipBlock:
+        cidr: 10.96.0.0/12
+---
+# 3. frontend -> backend - разрешаем ingress на backend только от frontend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-to-backend
+  namespace: app
+spec:
+  podSelector:
+    matchLabels:
+      app: backend
+      role: backend
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frontend
+          role: frontend
+    ports:
+    - protocol: TCP
+      port: 80
+---
+# 4. backend -> cache - разрешаем ingress на cache только от backend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-to-cache
+  namespace: app
+spec:
+  podSelector:
+    matchLabels:
+      app: cache
+      role: cache
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: backend
+          role: backend
+    ports:
+    - protocol: TCP
+      port: 80
+
